@@ -1,4 +1,4 @@
-# Documento técnico – Actualización a Java 21 y pipelines de CI
+# Documento técnico – Gestor de Proyectos: Java 21, CI/CD, IaC, monitoreo y rendimiento
 
 Proyecto: **Gestor de Proyectos** (dos microservicios Spring Boot y una base de datos PostgreSQL).
 
@@ -137,3 +137,91 @@ docker compose up -d --build      # http://localhost:8082
 ```
 
 Instrucciones completas en `deploy/README.md` del repositorio backend.
+
+## 7. Circuito DevOps con Infraestructura como Código (Unidad III)
+
+![Arquitectura DevOps](https://raw.githubusercontent.com/SekiroK5/gestor-proyectos-backend/main/docs/arquitectura/arquitectura-devops.png)
+
+| Fase | Implementación | Evidencia |
+|---|---|---|
+| Código y control de versiones | Dos repositorios en GitHub, rama `main` | historial de commits |
+| Integración continua | GitHub Actions en cada push y pull request; Jenkins con SonarQube y Trivy | `.github/workflows/ci.yml`, `Jenkinsfile` |
+| Calidad y seguridad | 58 + 30 pruebas JUnit y 24 de Jest, JaCoCo 100 % de métodos, Semgrep `p/default` con `--error`, acciones fijadas a SHA | ejecuciones `46580670770` y `46580676112` en verde |
+| Infraestructura como Código | Terraform crea 5 servicios de Railway con sus variables, dominios y volumen | `infra/terraform` |
+| Despliegue continuo | cada servicio apunta a `main`; Railway reconstruye solo los servicios cuyos `watch_patterns` cambiaron | `main.tf` |
+| Monitoreo y observabilidad | Actuator + Micrometer → Prometheus → Grafana, alertas en ambos | `monitoring/` |
+| Rendimiento | k6 con umbrales de p95 y de errores | `performance/` |
+
+Los diagramas se editan en draw.io (`docs/arquitectura/arquitectura-devops.drawio`, 3 páginas) y se exportan a PNG y SVG.
+
+### 7.1 Integración continua en GitHub Actions
+
+![Flujo CI/CD](https://raw.githubusercontent.com/SekiroK5/gestor-proyectos-backend/main/docs/arquitectura/flujo-ci-cd.png)
+
+| Repositorio | Trabajo | Qué hace |
+|---|---|---|
+| Backend | Compilar y probar | `mvn -B verify` con PostgreSQL 16 como servicio, resumen de cobertura JaCoCo y reportes como artefacto |
+| Backend | SAST con Semgrep | `semgrep scan --config p/default --exclude=target --error` (falla si hay hallazgos) |
+| Backend | Validar IaC | `terraform fmt -check`, `terraform init -backend=false`, `terraform validate` |
+| Frontend | Compilar y probar | `mvn -B verify` + `npm ci` + `jest --coverage` |
+| Frontend | SAST con Semgrep | igual que el backend, excluyendo `target` y `node_modules` |
+
+Permisos del token de GitHub limitados a `contents: read` y cada acción fijada a su commit SHA (incidencia I-03).
+
+## 8. Infraestructura como Código (Terraform + Railway)
+
+![Recursos Terraform](https://raw.githubusercontent.com/SekiroK5/gestor-proyectos-backend/main/docs/arquitectura/recursos-terraform.png)
+
+| Recurso | Cantidad | Detalle |
+|---|---|---|
+| `railway_project` | 1 | `gestor-proyectos-iac`, privado |
+| `railway_service` | 5 | `gestor-db` (con volumen), `gestor-backend`, `gestor-frontend`, `gestor-prometheus`, `gestor-grafana`; cada uno se construye con su `Dockerfile` desde GitHub |
+| `railway_variable_collection` | 4 | conexión a la BD, URL interna de la API, URL de Prometheus y usuario de Grafana |
+| `railway_service_domain` | 3 | frontend (:8080), API (:8081) y Grafana (:3000); BD y Prometheus quedan solo en la red privada |
+| `random_password` | 2 | contraseñas de PostgreSQL (32) y Grafana (24); no aparecen en el código |
+
+Ciclo: `terraform init` → `plan` → `apply` (crea todo) → `output` (URLs) → `destroy` (borra todo).
+El token de Railway va en `secret.auto.tfvars` y el estado en `terraform.tfstate`; ambos están en `.gitignore`.
+`deploy/docker-compose.yml` reproduce el mismo entorno en local con los mismos nombres internos.
+
+## 9. Monitoreo y observabilidad
+
+- **Métricas:** cada microservicio publica `/actuator/prometheus` en el puerto de administración 9091 (privado):
+  peticiones por endpoint y código, histograma de latencia con SLO de 100/300/500 ms y 1 s, CPU, memoria, hilos, GC
+  y conexiones de HikariCP.
+- **Recolección:** Prometheus 3.5 cada 15 s, retención de 7 días.
+- **Tablero:** Grafana 11.6 aprovisionado como código, 13 paneles (disponibilidad, throughput, latencia p50/p95/p99,
+  errores 4xx/5xx, CPU, heap, hilos, conexiones a la BD, GC).
+- **Alertas:** 5 reglas en Prometheus (servicio caído, errores 5xx > 5 %, p95 > 1 s, CPU > 85 %, heap > 85 %) y 3 alertas
+  de Grafana (servicio caído, errores 5xx, latencia p95).
+- **Logs:** salida estándar de cada contenedor (Railway *View logs* / `docker compose logs`).
+
+## 10. Evaluación de rendimiento
+
+Prueba con k6 (`performance/k6/prueba-carga.js`): 5 minutos, hasta 40 usuarios virtuales, recorriendo frontend, API y BD.
+
+| Métrica | Línea base (Docker local) | Umbral |
+|---|---|---|
+| Peticiones | 14 798 | — |
+| Throughput | 49.3 req/s | — |
+| Tasa de errores | 0 % | < 1 % ✔ |
+| Latencia promedio | 150.5 ms | — |
+| Latencia p95 | 739.8 ms | < 800 ms ✔ |
+| Latencia p99 / máxima | 3 150 ms / 5 909 ms | — |
+
+El endpoint más lento fue `/getUsuarioLogin` (p95 4.26 s): BCrypt costo 12 más `open-in-view=true` retenían conexiones
+del pool (10/10 activas) con la CPU al 100 %. Se desactivó `spring.jpa.open-in-view` (incidencia I-04).
+La segunda medición local se invalidó porque el equipo se quedó sin memoria (I-05) y se repetirá, junto con la prueba en Railway.
+
+## 11. Bitácora de incidencias de la Unidad III
+
+Resumen; el detalle (evidencia, diagnóstico, corrección, nueva ejecución, resultado) está en `docs/BITACORA-UNIDAD3.md`.
+
+| # | Incidencia | Estado |
+|---|---|---|
+| I-01 | Login en Railway respondía 502 por reenviar los encabezados de la API | corregido |
+| I-02 | Registro con correo repetido respondía 500 | seguro, mejora de mensaje pendiente |
+| I-03 | Semgrep: 13 acciones de GitHub con etiqueta movible | corregido, CI en verde |
+| I-04 | p99 de 3.1 s y pool de conexiones saturado | corregido (`open-in-view=false`) |
+| I-05 | Segunda prueba de carga invalidada por falta de memoria | pendiente de repetir |
+| I-06 | Límite de servicios del plan gratuito de Railway | despliegue con Terraform programado |
