@@ -1,0 +1,70 @@
+# CI en la nube del frontend (complementa el pipeline de Jenkins): compilacion con Java 21,
+# pruebas JUnit con cobertura JaCoCo, pruebas de JavaScript con Jest y analisis SAST con Semgrep (sin target).
+name: CI frontend
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pruebas:
+    name: Compilar y probar (Java 21 + JaCoCo + Jest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Pruebas Java y cobertura
+        run: mvn -B -ntp verify
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - name: Pruebas JavaScript (Jest)
+        run: |
+          npm ci
+          npx jest --coverage --ci
+      - name: Resumen de cobertura
+        if: always()
+        run: |
+          python3 - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          import csv, json
+          f = list(csv.DictReader(open('target/site/jacoco/jacoco.csv')))
+          s = lambda k: sum(int(x[k]) for x in f)
+          m, l = s('METHOD_COVERED'), s('LINE_COVERED')
+          js = json.load(open('target/js-coverage/coverage-summary.json'))['total']
+          print(f"### Cobertura\n\n| Java metodos | Java lineas | JS lineas |\n|---|---|---|\n| {m}/{m + s('METHOD_MISSED')} | {l}/{l + s('LINE_MISSED')} | {js['lines']['pct']} % |")
+          EOF
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reportes-pruebas-frontend
+          path: |
+            target/site/jacoco/
+            target/surefire-reports/
+            target/js-coverage/
+
+  semgrep:
+    name: SAST con Semgrep (sin target)
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep:1.140.0
+    steps:
+      - uses: actions/checkout@v4
+      - name: Semgrep p/default
+        env:
+          SEMGREP_SEND_METRICS: "off"
+        run: semgrep scan --config p/default --exclude=target --exclude=node_modules --metrics=off --error --json -o semgrep.json .
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: semgrep-frontend
+          path: semgrep.json
