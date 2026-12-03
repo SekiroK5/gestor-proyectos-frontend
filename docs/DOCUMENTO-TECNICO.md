@@ -166,6 +166,8 @@ Los diagramas se editan en draw.io (`docs/arquitectura/arquitectura-devops.drawi
 | Frontend | Compilar y probar | `mvn -B verify` + `npm ci` + `jest --coverage` |
 | Frontend | SAST con Semgrep | igual que el backend, excluyendo `target` y `node_modules` |
 
+**SonarQube Cloud** (organización `sekirok5`, activado el 3 de diciembre de 2026): ambos proyectos con Quality Gate *Passed* y calificación A en seguridad, confiabilidad y mantenibilidad; cobertura 98.4 % (backend) y 97.1 % (frontend, Java + JavaScript). El primer análisis encontró 4 vulnerabilidades DOM XSS en el frontend (I-10).
+
 Permisos del token de GitHub limitados a `contents: read` y cada acción fijada a su commit SHA (incidencia I-03).
 
 ## 8. Infraestructura como Código (Terraform + Railway)
