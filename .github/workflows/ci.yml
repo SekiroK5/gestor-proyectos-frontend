@@ -15,8 +15,13 @@ jobs:
   pruebas:
     name: Compilar y probar (Java 21 + JaCoCo + Jest)
     runs-on: ubuntu-latest
+    env:
+      # Sin el secreto SONAR_TOKEN el analisis de SonarQube Cloud se omite y el resto del CI sigue igual.
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0 # historial completo: Sonar distingue el codigo nuevo y atribuye cada linea a su commit
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
@@ -32,6 +37,20 @@ jobs:
         run: |
           npm ci
           npx jest --coverage --ci
+      # En la nube Sonar analiza tambien el JavaScript propio (en Jenkins local se omitia por memoria, incidencia 8).
+      # Se excluyen las librerias de terceros (Bootstrap, jQuery, Popper) y se toma la cobertura de Jest (lcov).
+      - name: Analisis de calidad en SonarQube Cloud (Quality Gate)
+        if: env.SONAR_TOKEN != ''
+        run: >-
+          mvn -B -ntp sonar:sonar
+          -Dsonar.host.url=https://sonarcloud.io
+          -Dsonar.organization=${{ vars.SONAR_ORGANIZATION || 'sekirok5' }}
+          -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY || 'SekiroK5_gestor-proyectos-frontend' }}
+          -Dsonar.sources=src/main/java,src/main/resources/static/js
+          "-Dsonar.exclusions=**/target/**,**/node_modules/**,**/bootstrap*,**/jquery*,**/popper*"
+          "-Dsonar.coverage.exclusions=**/Ejercicio5ClienteApplication.java,**/proyecto.js,**/pplmproyecto.js"
+          -Dsonar.javascript.lcov.reportPaths=target/js-coverage/lcov.info
+          -Dsonar.qualitygate.wait=true
       - name: Resumen de cobertura
         if: always()
         run: |
