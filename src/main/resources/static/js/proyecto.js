@@ -9,9 +9,9 @@ $(document).ready(function() {
 	var imagen = document.getElementById("imagenUsuario");
 	imagen.style.backgroundColor = usuario.imagen_usuario;
 	var inicial = usuario.nombre[0];
-	document.getElementById("Nombre").innerHTML = usuario.nombre;
-	document.getElementById("Email").innerHTML = usuario.correo_electronico;
-	document.getElementById("inicial").innerHTML = inicial;
+	document.getElementById("Nombre").textContent = usuario.nombre;
+	document.getElementById("Email").textContent = usuario.correo_electronico;
+	document.getElementById("inicial").textContent = inicial;
 	
 	var urlParams = new URLSearchParams(window.location.search);
 	var id = urlParams.get('id_proyecto');
@@ -467,10 +467,10 @@ function llenarBarraLateral(idProyecto){
 			console.log(data);
 			
 			var nombre = document.getElementById("offcanvasScrollingLabel");
-			nombre.innerHTML = data.nombre;
+			nombre.textContent = data.nombre;
 			
 			var descripcion = document.getElementById("despliegueDescripcion");
-			descripcion.innerHTML = data.descripcion;
+			descripcion.textContent = data.descripcion;
 		
 		},
 		
