@@ -200,18 +200,21 @@ El token de Railway va en `secret.auto.tfvars` y el estado en `terraform.tfstate
 
 Prueba con k6 (`performance/k6/prueba-carga.js`): 5 minutos, hasta 40 usuarios virtuales, recorriendo frontend, API y BD.
 
-| Métrica | Línea base (Docker local) | Umbral |
-|---|---|---|
-| Peticiones | 14 798 | — |
-| Throughput | 49.3 req/s | — |
-| Tasa de errores | 0 % | < 1 % ✔ |
-| Latencia promedio | 150.5 ms | — |
-| Latencia p95 | 739.8 ms | < 800 ms ✔ |
-| Latencia p99 / máxima | 3 150 ms / 5 909 ms | — |
+| Métrica | Línea base (Docker local) | Railway (2 dic 2026) | Umbral |
+|---|---|---|---|
+| Peticiones | 14 798 | 15 300 | — |
+| Throughput | 49.3 req/s | 51.0 req/s | — |
+| Tasa de errores | 0 % | 0 % | < 1 % ✔ |
+| Latencia promedio | 150.5 ms | 137.9 ms | — |
+| Latencia p95 | 739.8 ms | 164.6 ms | < 800 ms ✔ |
+| Latencia p99 / máxima | 3 150 ms / 5 909 ms | 463 ms / 4 171 ms | — |
+| Inicio de sesión (promedio) | 2 093 ms | 140 ms | — |
 
 El endpoint más lento fue `/getUsuarioLogin` (p95 4.26 s): BCrypt costo 12 más `open-in-view=true` retenían conexiones
 del pool (10/10 activas) con la CPU al 100 %. Se desactivó `spring.jpa.open-in-view` (incidencia I-04).
-La segunda medición local se invalidó porque el equipo se quedó sin memoria (I-05) y se repetirá, junto con la prueba en Railway.
+En Railway desapareció la cola de latencia (p99 463 ms), aunque el promedio por petición sube por la latencia de red hasta
+`us-east4`. La mejora combina `open-in-view=false` y más CPU disponible; la medición local que separaría ambos efectos se
+invalidó por falta de memoria (I-05). Análisis completo en `performance/README.md`.
 
 ## 11. Bitácora de incidencias de la Unidad III
 
@@ -222,6 +225,8 @@ Resumen; el detalle (evidencia, diagnóstico, corrección, nueva ejecución, res
 | I-01 | Login en Railway respondía 502 por reenviar los encabezados de la API | corregido |
 | I-02 | Registro con correo repetido respondía 500 | seguro, mejora de mensaje pendiente |
 | I-03 | Semgrep: 13 acciones de GitHub con etiqueta movible | corregido, CI en verde |
-| I-04 | p99 de 3.1 s y pool de conexiones saturado | corregido (`open-in-view=false`) |
+| I-04 | p99 de 3.1 s y pool de conexiones saturado | corregido: en Railway p95 165 ms y p99 463 ms |
 | I-05 | Segunda prueba de carga invalidada por falta de memoria | pendiente de repetir |
-| I-06 | Límite de servicios del plan gratuito de Railway | despliegue con Terraform programado |
+| I-06 | Límite del plan Trial de Railway | resuelto: workspace Pro de la empresa, `terraform apply` con 16 recursos |
+| I-07 | Token de Railway visible en un error de Terraform (pegado sin comillas) | token rotado; `*.tfplan` ignorado |
+| I-08 | Verificar Prometheus sin exponerlo a Internet | verificado por logs de Railway y Grafana |
